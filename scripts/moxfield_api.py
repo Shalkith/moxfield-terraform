@@ -367,6 +367,57 @@ def cmd_fetch_deck(args):
     return 0
 
 
+def cmd_fetch_all(args):
+    """Fetch multiple decks in batch."""
+    deck_ids = json.loads(args.deck_ids)
+
+    api = MoxfieldAPI(
+        api_key=args.api_key or os.environ.get("MOXFIELD_API_KEY"),
+        delay_ms=args.delay,
+        max_retries=args.max_retries,
+        verbose=args.verbose,
+        user_agent=args.user_agent,
+        custom_headers=json.loads(args.headers) if args.headers else None
+    )
+
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    downloaded = []
+    failed = []
+
+    for deck_id in deck_ids:
+        try:
+            deck = api.fetch_deck(
+                deck_id,
+                include_cards=args.include_cards.lower() == "true"
+            )
+
+            deck_file = output_dir / f"{deck_id}.json"
+            with open(deck_file, "w") as f:
+                json.dump(deck, f, indent=2)
+
+            downloaded.append(deck_id)
+
+        except Exception as e:
+            if args.verbose:
+                print(f"Failed to fetch deck {deck_id}: {e}", file=sys.stderr)
+            failed.append(deck_id)
+
+    # Return result for Terraform
+    output = {
+        "json": json.dumps({
+            "downloaded": downloaded,
+            "failed": failed,
+            "count": len(downloaded),
+            "output_dir": str(output_dir)
+        })
+    }
+
+    print(json.dumps(output))
+    return 0
+
+
 def cmd_extract(args):
     """Execute extract command."""
     processor = DeckProcessor(verbose=args.verbose)
@@ -497,6 +548,25 @@ def main():
     fetch_parser.add_argument("--max-retries", type=int, default=3,
                               help="Maximum retry attempts")
     fetch_parser.set_defaults(func=cmd_fetch_deck)
+
+    # Fetch-all command
+    fetch_all_parser = subparsers.add_parser("fetch-all", help="Fetch multiple decks at once")
+    fetch_all_parser.add_argument("--deck-ids", required=True,
+                                  help="JSON array of deck IDs to fetch")
+    fetch_all_parser.add_argument("--output-dir", required=True,
+                                  help="Output directory for deck files")
+    fetch_all_parser.add_argument("--include-cards", default="true",
+                                  help="Include card details (true/false)")
+    fetch_all_parser.add_argument("--delay", type=int, default=500,
+                                  help="Request delay in milliseconds")
+    fetch_all_parser.add_argument("--max-retries", type=int, default=3,
+                                  help="Maximum retry attempts")
+    fetch_all_parser.add_argument("--user-agent",
+                                  default="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                                  help="Custom User-Agent string")
+    fetch_all_parser.add_argument("--headers",
+                                  help="Additional HTTP headers as JSON string")
+    fetch_all_parser.set_defaults(func=cmd_fetch_all)
 
     # Extract command
     extract_parser = subparsers.add_parser("extract", help="Extract data from downloaded decks")

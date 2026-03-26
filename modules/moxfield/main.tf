@@ -95,7 +95,9 @@ resource "local_file" "decks_dirs" {
   lifecycle { ignore_changes = [content] }
 }
 
-# Execute search
+# =============================================================================
+# STEP 1: Search for decks
+# =============================================================================
 data "external" "moxfield_search" {
   depends_on = [local_file.output_dirs]
   program = [
@@ -115,16 +117,22 @@ locals {
   search_results       = jsondecode(data.external.moxfield_search.result.json)
   deck_ids_from_search = lookup(local.search_results, "deck_ids", [])
   all_deck_ids         = distinct(concat(var.deck_ids_to_fetch, local.deck_ids_from_search))
-  limited_deck_ids     = var.max_decks_to_download != null ? slice(local.all_deck_ids, 0, min(var.max_decks_to_download, length(local.all_deck_ids))) : local.all_deck_ids
-  deck_id_map          = { for idx, deck_id in local.limited_deck_ids : deck_id => idx }
+  # Apply limit if specified
+  deck_count           = length(local.all_deck_ids)
+  limited_count        = var.max_decks_to_download != null ? min(var.max_decks_to_download, local.deck_count) : local.deck_count
+  limited_deck_ids     = slice(local.all_deck_ids, 0, local.limited_count)
 }
 
-# Fetch individual decks
-data "external" "deck_details" {
-  for_each = local.deck_id_map
+# =============================================================================
+# STEP 2: Fetch all decks using a single external data source
+# This avoids the for_each dynamic key issue
+# =============================================================================
+data "external" "moxfield_fetch_all" {
+  depends_on = [data.external.moxfield_search, local_file.decks_dirs]
+
   program = [
-    "python3", local.script_path, "fetch-deck",
-    "--deck-id", each.key,
+    "python3", local.script_path, "fetch-all",
+    "--deck-ids", jsonencode(slice(local.all_deck_ids, 0, local.limited_count)),
     "--output-dir", local.decks_dir,
     "--include-cards", var.include_card_details ? "true" : "false",
     "--delay", tostring(var.request_delay_ms),
@@ -133,12 +141,19 @@ data "external" "deck_details" {
     length(var.http_headers) > 0 ? "--headers" : "", length(var.http_headers) > 0 ? jsonencode(var.http_headers) : "",
     var.verbose_logging ? "--verbose" : ""
   ]
-  query = { deck_id = each.key, api_key = var.moxfield_api_key }
+
+  query = {
+    deck_count = local.limited_count
+    api_key    = var.moxfield_api_key
+  }
 }
 
-# Extract data
+# =============================================================================
+# STEP 3: Extract data
+# =============================================================================
 data "external" "extract_data" {
-  depends_on = [data.external.deck_details]
+  depends_on = [data.external.moxfield_fetch_all]
+
   program = [
     "python3", local.script_path, "extract",
     "--decks-dir", local.decks_dir,
@@ -146,14 +161,21 @@ data "external" "extract_data" {
     "--format", var.extract_format,
     var.verbose_logging ? "--verbose" : ""
   ]
-  query = { deck_count = length(local.limited_deck_ids) }
+
+  query = {
+    deck_count = local.limited_count
+  }
 }
 
+# =============================================================================
+# STEP 4: Write metadata
+# =============================================================================
 locals {
   summary = {
-    search_parameters    = local.query_params
-    total_decks_found    = length(local.all_deck_ids)
-    decks_downloaded     = length(local.limited_deck_ids)
+    name                  = var.name
+    search_parameters     = local.query_params
+    total_decks_found     = local.deck_count
+    decks_downloaded      = local.limited_count
     download_timestamp   = timestamp()
     output_directories = {
       raw       = local.raw_dir
