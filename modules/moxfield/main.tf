@@ -68,6 +68,40 @@ locals {
   decks_dir     = "${local.output_dir}/decks"
 
   script_path = "${path.module}/../../scripts/moxfield_api.py"
+
+  # Build command arguments as a JSON array to avoid shell parsing issues
+  search_args = jsonencode({
+    command     = "search"
+    url         = local.search_url
+    output_dir  = local.raw_dir
+    delay       = var.request_delay_ms
+    max_retries = var.max_retries
+    user_agent  = var.user_agent
+    headers     = length(var.http_headers) > 0 ? var.http_headers : {}
+    verbose     = var.verbose_logging
+    api_key     = var.moxfield_api_key
+  })
+
+  fetch_all_args = jsonencode({
+    command       = "fetch-all"
+    deck_ids      = slice(local.all_deck_ids, 0, local.limited_count)
+    output_dir    = local.decks_dir
+    include_cards = var.include_card_details
+    delay         = var.request_delay_ms
+    max_retries   = var.max_retries
+    user_agent    = var.user_agent
+    headers       = length(var.http_headers) > 0 ? var.http_headers : {}
+    verbose       = var.verbose_logging
+    api_key       = var.moxfield_api_key
+  })
+
+  extract_args = jsonencode({
+    command    = "extract"
+    decks_dir  = local.decks_dir
+    output_dir = local.extracted_dir
+    format     = var.extract_format
+    verbose    = var.verbose_logging
+  })
 }
 
 # Create output directories
@@ -100,52 +134,26 @@ resource "local_file" "decks_dirs" {
 # =============================================================================
 data "external" "moxfield_search" {
   depends_on = [local_file.output_dirs]
-  program = [
-    "python3", local.script_path, "search",
-    "--url", local.search_url,
-    "--output-dir", local.raw_dir,
-    "--delay", tostring(var.request_delay_ms),
-    "--max-retries", tostring(var.max_retries),
-    "--user-agent", var.user_agent,
-    length(var.http_headers) > 0 ? "--headers" : "", length(var.http_headers) > 0 ? jsonencode(var.http_headers) : "",
-    var.verbose_logging ? "--verbose" : ""
-  ]
-  query = { search_url = local.search_url, api_key = var.moxfield_api_key }
+
+  program = ["python3", local.script_path, "--json-args", local.search_args]
 }
 
 locals {
   search_results       = jsondecode(data.external.moxfield_search.result.json)
   deck_ids_from_search = lookup(local.search_results, "deck_ids", [])
   all_deck_ids         = distinct(concat(var.deck_ids_to_fetch, local.deck_ids_from_search))
-  # Apply limit if specified
   deck_count           = length(local.all_deck_ids)
   limited_count        = var.max_decks_to_download != null ? min(var.max_decks_to_download, local.deck_count) : local.deck_count
   limited_deck_ids     = slice(local.all_deck_ids, 0, local.limited_count)
 }
 
 # =============================================================================
-# STEP 2: Fetch all decks using a single external data source
-# This avoids the for_each dynamic key issue
+# STEP 2: Fetch all decks
 # =============================================================================
 data "external" "moxfield_fetch_all" {
   depends_on = [data.external.moxfield_search, local_file.decks_dirs]
 
-  program = [
-    "python3", local.script_path, "fetch-all",
-    "--deck-ids", jsonencode(slice(local.all_deck_ids, 0, local.limited_count)),
-    "--output-dir", local.decks_dir,
-    "--include-cards", var.include_card_details ? "true" : "false",
-    "--delay", tostring(var.request_delay_ms),
-    "--max-retries", tostring(var.max_retries),
-    "--user-agent", var.user_agent,
-    length(var.http_headers) > 0 ? "--headers" : "", length(var.http_headers) > 0 ? jsonencode(var.http_headers) : "",
-    var.verbose_logging ? "--verbose" : ""
-  ]
-
-  query = {
-    deck_count = local.limited_count
-    api_key    = var.moxfield_api_key
-  }
+  program = ["python3", local.script_path, "--json-args", local.fetch_all_args]
 }
 
 # =============================================================================
@@ -154,17 +162,7 @@ data "external" "moxfield_fetch_all" {
 data "external" "extract_data" {
   depends_on = [data.external.moxfield_fetch_all]
 
-  program = [
-    "python3", local.script_path, "extract",
-    "--decks-dir", local.decks_dir,
-    "--output-dir", local.extracted_dir,
-    "--format", var.extract_format,
-    var.verbose_logging ? "--verbose" : ""
-  ]
-
-  query = {
-    deck_count = local.limited_count
-  }
+  program = ["python3", local.script_path, "--json-args", local.extract_args]
 }
 
 # =============================================================================
@@ -176,7 +174,7 @@ locals {
     search_parameters     = local.query_params
     total_decks_found     = local.deck_count
     decks_downloaded      = local.limited_count
-    download_timestamp   = timestamp()
+    download_timestamp    = timestamp()
     output_directories = {
       raw       = local.raw_dir
       decks     = local.decks_dir

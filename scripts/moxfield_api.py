@@ -6,7 +6,7 @@ Handles API requests, rate limiting, retries, and data extraction.
 
 API Documentation: https://api2.moxfield.com/v2
 Search Endpoint: /decks/search
-Deck Endpoint: /decks/{deckId}
+Deck Endpoint: /v2/decks/{deckId}
 
 Author: Terraform Module
 """
@@ -37,19 +37,17 @@ class MoxfieldAPI:
         custom_headers: Optional[Dict[str, str]] = None
     ):
         self.api_key = api_key
-        self.delay = delay_ms / 1000.0  # Convert to seconds
+        self.delay = delay_ms / 1000.0
         self.max_retries = max_retries
         self.verbose = verbose
         self.last_request_time = 0
 
-        # Default headers - Moxfield doesn't require auth for public endpoints
         self.headers = {
             "User-Agent": user_agent or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "Accept": "application/json",
             "Accept-Language": "en-US,en;q=0.9",
         }
 
-        # Add custom headers if provided
         if custom_headers:
             self.headers.update(custom_headers)
 
@@ -83,8 +81,8 @@ class MoxfieldAPI:
                 return json.loads(data)
 
         except urllib.error.HTTPError as e:
-            if e.code == 429 and retries < self.max_retries:  # Rate limited
-                wait_time = 2 ** retries  # Exponential backoff
+            if e.code == 429 and retries < self.max_retries:
+                wait_time = 2 ** retries
                 self._log(f"Rate limited, waiting {wait_time}s...")
                 time.sleep(wait_time)
                 return self._make_request(url, retries + 1)
@@ -99,23 +97,15 @@ class MoxfieldAPI:
             raise
 
     def search_decks(self, url: str) -> Dict[str, Any]:
-        """
-        Search decks using the Moxfield search API.
-
-        Returns deck list with metadata and extracts deck IDs.
-        """
+        """Search decks using the Moxfield search API."""
         response = self._make_request(url)
 
-        # Extract deck IDs from response
         deck_ids = []
 
-        # Try different response structures
         if "data" in response and isinstance(response["data"], list):
             for deck in response["data"]:
                 if "id" in deck:
                     deck_ids.append(deck["id"])
-                elif "publicId" in deck:
-                    deck_ids.append(deck["publicId"])
                 elif "publicId" in deck:
                     deck_ids.append(deck["publicId"])
 
@@ -129,7 +119,6 @@ class MoxfieldAPI:
                 if "id" in deck:
                     deck_ids.append(deck["id"])
 
-        # Also save full pagination info
         pagination = {
             "total": response.get("total", len(deck_ids)),
             "page": response.get("page", 1),
@@ -144,14 +133,9 @@ class MoxfieldAPI:
         }
 
     def fetch_deck(self, deck_id: str, include_cards: bool = True) -> Dict[str, Any]:
-        """
-        Fetch full deck details by deck ID.
-
-        API: GET /v2/decks/{deckId}
-        """
+        """Fetch full deck details by deck ID."""
         url = f"https://api2.moxfield.com/v2/decks/{deck_id}"
 
-        # Add query params for card inclusion
         params = []
         if include_cards:
             params.append("includeCards=1")
@@ -188,24 +172,20 @@ class DeckProcessor:
             "is_featured": deck.get("isFeatured", False),
         }
 
-        # Extract colors
         if "colors" in deck:
             summary["colors"] = deck["colors"]
         elif "colorIdentity" in deck:
             summary["color_identity"] = deck["colorIdentity"]
 
-        # Extract commander info
         if "commanders" in deck:
             summary["commanders"] = list(deck["commanders"].keys())
 
         if "companion" in deck and deck["companion"]:
             summary["companion"] = deck["companion"]
 
-        # Extract bracket/power level
         if "bracket" in deck:
             summary["bracket"] = deck["bracket"]
 
-        # Extract tags/hubs
         if "hubs" in deck:
             summary["hubs"] = [h.get("name") for h in deck["hubs"]]
 
@@ -215,7 +195,6 @@ class DeckProcessor:
         """Extract card list from deck data."""
         cards = []
 
-        # Different deck formats store cards differently
         card_sources = [
             deck.get("mainboard", {}),
             deck.get("commanders", {}),
@@ -241,7 +220,6 @@ class DeckProcessor:
                     "category": self._categorize_card(source, deck),
                 }
 
-                # Add scryfall ID if available
                 if "card" in card_data and "scryfall_id" in card_data["card"]:
                     card_info["scryfall_id"] = card_data["card"]["scryfall_id"]
 
@@ -250,7 +228,7 @@ class DeckProcessor:
         return cards
 
     def _categorize_card(self, source: Dict, deck: Dict) -> str:
-        """Determine card category (mainboard, commander, sideboard, etc.)."""
+        """Determine card category."""
         if source == deck.get("commanders", {}):
             return "commander"
         elif source == deck.get("companions", {}):
@@ -294,21 +272,20 @@ class DeckProcessor:
         return output.getvalue()
 
 
-def cmd_search(args):
+def cmd_search(args: Dict[str, Any]) -> int:
     """Execute search command."""
     api = MoxfieldAPI(
-        api_key=args.api_key or os.environ.get("MOXFIELD_API_KEY"),
-        delay_ms=args.delay,
-        max_retries=args.max_retries,
-        verbose=args.verbose,
-        user_agent=args.user_agent,
-        custom_headers=json.loads(args.headers) if args.headers else None
+        api_key=args.get("api_key"),
+        delay_ms=args.get("delay", 500),
+        max_retries=args.get("max_retries", 3),
+        verbose=args.get("verbose", False),
+        user_agent=args.get("user_agent"),
+        custom_headers=args.get("headers", {})
     )
 
-    result = api.search_decks(args.url)
+    result = api.search_decks(args["url"])
 
-    # Save raw response
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -317,7 +294,6 @@ def cmd_search(args):
     with open(raw_file, "w") as f:
         json.dump(result["raw_response"], f, indent=2)
 
-    # Return result for Terraform
     output = {
         "json": json.dumps({
             "deck_ids": result["deck_ids"],
@@ -330,34 +306,32 @@ def cmd_search(args):
     return 0
 
 
-def cmd_fetch_deck(args):
+def cmd_fetch_deck(args: Dict[str, Any]) -> int:
     """Execute fetch deck command."""
     api = MoxfieldAPI(
-        api_key=args.api_key or os.environ.get("MOXFIELD_API_KEY"),
-        delay_ms=args.delay,
-        max_retries=args.max_retries,
-        verbose=args.verbose,
-        user_agent=args.user_agent,
-        custom_headers=json.loads(args.headers) if args.headers else None
+        api_key=args.get("api_key"),
+        delay_ms=args.get("delay", 500),
+        max_retries=args.get("max_retries", 3),
+        verbose=args.get("verbose", False),
+        user_agent=args.get("user_agent"),
+        custom_headers=args.get("headers", {})
     )
 
     deck = api.fetch_deck(
-        args.deck_id,
-        include_cards=args.include_cards.lower() == "true"
+        args["deck_id"],
+        include_cards=args.get("include_cards", True)
     )
 
-    # Save deck
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    deck_file = output_dir / f"{args.deck_id}.json"
+    deck_file = output_dir / f"{args['deck_id']}.json"
     with open(deck_file, "w") as f:
         json.dump(deck, f, indent=2)
 
-    # Return result for Terraform
     output = {
         "json": json.dumps({
-            "deck_id": args.deck_id,
+            "deck_id": args["deck_id"],
             "file": str(deck_file),
             "name": deck.get("name", "Unknown")
         })
@@ -367,50 +341,56 @@ def cmd_fetch_deck(args):
     return 0
 
 
-def cmd_fetch_all(args):
-    """Fetch multiple decks in batch."""
-    deck_ids = json.loads(args.deck_ids)
-
+def cmd_fetch_all(args: Dict[str, Any]) -> int:
+    """Fetch multiple decks at once."""
     api = MoxfieldAPI(
-        api_key=args.api_key or os.environ.get("MOXFIELD_API_KEY"),
-        delay_ms=args.delay,
-        max_retries=args.max_retries,
-        verbose=args.verbose,
-        user_agent=args.user_agent,
-        custom_headers=json.loads(args.headers) if args.headers else None
+        api_key=args.get("api_key"),
+        delay_ms=args.get("delay", 500),
+        max_retries=args.get("max_retries", 3),
+        verbose=args.get("verbose", False),
+        user_agent=args.get("user_agent"),
+        custom_headers=args.get("headers", {})
     )
 
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    downloaded = []
-    failed = []
+    deck_ids = args.get("deck_ids", [])
+
+    fetched_decks = []
+    failed_decks = []
 
     for deck_id in deck_ids:
         try:
             deck = api.fetch_deck(
                 deck_id,
-                include_cards=args.include_cards.lower() == "true"
+                include_cards=args.get("include_cards", True)
             )
 
             deck_file = output_dir / f"{deck_id}.json"
             with open(deck_file, "w") as f:
                 json.dump(deck, f, indent=2)
 
-            downloaded.append(deck_id)
+            fetched_decks.append({
+                "deck_id": deck_id,
+                "file": str(deck_file),
+                "name": deck.get("name", "Unknown")
+            })
+
+            api._log(f"Fetched deck: {deck.get('name', deck_id)}")
 
         except Exception as e:
-            if args.verbose:
-                print(f"Failed to fetch deck {deck_id}: {e}", file=sys.stderr)
-            failed.append(deck_id)
+            api._log(f"Failed to fetch deck {deck_id}: {e}")
+            failed_decks.append({"deck_id": deck_id, "error": str(e)})
+            continue
 
-    # Return result for Terraform
     output = {
         "json": json.dumps({
-            "downloaded": downloaded,
-            "failed": failed,
-            "count": len(downloaded),
-            "output_dir": str(output_dir)
+            "fetched": fetched_decks,
+            "failed": failed_decks,
+            "total": len(deck_ids),
+            "success_count": len(fetched_decks),
+            "failed_count": len(failed_decks)
         })
     }
 
@@ -418,15 +398,14 @@ def cmd_fetch_all(args):
     return 0
 
 
-def cmd_extract(args):
+def cmd_extract(args: Dict[str, Any]) -> int:
     """Execute extract command."""
-    processor = DeckProcessor(verbose=args.verbose)
+    processor = DeckProcessor(verbose=args.get("verbose", False))
 
-    decks_dir = Path(args.decks_dir)
-    output_dir = Path(args.output_dir)
+    decks_dir = Path(args["decks_dir"])
+    output_dir = Path(args["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Load all deck files
     deck_files = list(decks_dir.glob("*.json"))
     all_decks = []
     all_cards = []
@@ -439,12 +418,10 @@ def cmd_extract(args):
 
             all_decks.append(deck)
 
-            # Extract summary
             summary = processor.extract_deck_summary(deck)
             summary["source_file"] = str(deck_file)
             all_summaries.append(summary)
 
-            # Extract cards
             cards = processor.extract_card_list(deck)
             for card in cards:
                 card["deck_id"] = summary.get("id")
@@ -455,44 +432,38 @@ def cmd_extract(args):
             print(f"Error processing {deck_file}: {e}", file=sys.stderr)
             continue
 
-    # Generate outputs based on format
     files_created = {}
+    extract_format = args.get("format", "json")
 
-    if args.format in ["json", "both"]:
-        # Decks JSON
+    if extract_format in ["json", "both"]:
         decks_json = output_dir / "decks.json"
         with open(decks_json, "w") as f:
             json.dump(all_decks, f, indent=2)
         files_created["decks_json"] = str(decks_json)
 
-        # Summaries JSON
         summaries_json = output_dir / "summaries.json"
         with open(summaries_json, "w") as f:
             json.dump(all_summaries, f, indent=2)
         files_created["summaries_json"] = str(summaries_json)
 
-        # Cards JSON
         cards_json = output_dir / "cards.json"
         with open(cards_json, "w") as f:
             json.dump(all_cards, f, indent=2)
         files_created["cards_json"] = str(cards_json)
 
-    if args.format in ["csv", "both"]:
-        # Summaries CSV
+    if extract_format in ["csv", "both"]:
         if all_summaries:
             summaries_csv = output_dir / "summaries.csv"
             with open(summaries_csv, "w", newline="") as f:
                 f.write(processor.convert_to_csv(all_summaries))
             files_created["summaries_csv"] = str(summaries_csv)
 
-        # Cards CSV
         if all_cards:
             cards_csv = output_dir / "cards.csv"
             with open(cards_csv, "w", newline="") as f:
                 f.write(processor.convert_cards_to_csv(all_cards))
             files_created["cards_csv"] = str(cards_csv)
 
-    # Return result for Terraform
     output = {
         "json": json.dumps({
             "files": files_created,
@@ -510,77 +481,36 @@ def main():
     parser = argparse.ArgumentParser(
         description="Moxfield API Client for Terraform"
     )
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    # Global options
-    parser.add_argument("--verbose", "-v", action="store_true",
-                        help="Enable verbose output")
-    parser.add_argument("--api-key",
-                        help="Moxfield API key")
-    parser.add_argument("--user-agent",
-                        default="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                        help="Custom User-Agent string")
-    parser.add_argument("--headers",
-                        help="Additional HTTP headers as JSON string")
-
-    # Search command
-    search_parser = subparsers.add_parser("search", help="Search decks")
-    search_parser.add_argument("--url", required=True,
-                               help="Search API URL")
-    search_parser.add_argument("--output-dir", required=True,
-                               help="Output directory for raw responses")
-    search_parser.add_argument("--delay", type=int, default=500,
-                               help="Request delay in milliseconds")
-    search_parser.add_argument("--max-retries", type=int, default=3,
-                               help="Maximum retry attempts")
-    search_parser.set_defaults(func=cmd_search)
-
-    # Fetch deck command
-    fetch_parser = subparsers.add_parser("fetch-deck", help="Fetch single deck")
-    fetch_parser.add_argument("--deck-id", required=True,
-                              help="Deck ID to fetch")
-    fetch_parser.add_argument("--output-dir", required=True,
-                              help="Output directory for deck file")
-    fetch_parser.add_argument("--include-cards", default="true",
-                              help="Include card details (true/false)")
-    fetch_parser.add_argument("--delay", type=int, default=500,
-                              help="Request delay in milliseconds")
-    fetch_parser.add_argument("--max-retries", type=int, default=3,
-                              help="Maximum retry attempts")
-    fetch_parser.set_defaults(func=cmd_fetch_deck)
-
-    # Fetch-all command
-    fetch_all_parser = subparsers.add_parser("fetch-all", help="Fetch multiple decks at once")
-    fetch_all_parser.add_argument("--deck-ids", required=True,
-                                  help="JSON array of deck IDs to fetch")
-    fetch_all_parser.add_argument("--output-dir", required=True,
-                                  help="Output directory for deck files")
-    fetch_all_parser.add_argument("--include-cards", default="true",
-                                  help="Include card details (true/false)")
-    fetch_all_parser.add_argument("--delay", type=int, default=500,
-                                  help="Request delay in milliseconds")
-    fetch_all_parser.add_argument("--max-retries", type=int, default=3,
-                                  help="Maximum retry attempts")
-    fetch_all_parser.add_argument("--user-agent",
-                                  default="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                                  help="Custom User-Agent string")
-    fetch_all_parser.add_argument("--headers",
-                                  help="Additional HTTP headers as JSON string")
-    fetch_all_parser.set_defaults(func=cmd_fetch_all)
-
-    # Extract command
-    extract_parser = subparsers.add_parser("extract", help="Extract data from downloaded decks")
-    extract_parser.add_argument("--decks-dir", required=True,
-                                help="Directory containing deck JSON files")
-    extract_parser.add_argument("--output-dir", required=True,
-                                help="Output directory for extracted data")
-    extract_parser.add_argument("--format", choices=["json", "csv", "both"],
-                                default="json", help="Output format")
-    extract_parser.set_defaults(func=cmd_extract)
+    parser.add_argument("--json-args",
+                        help="JSON-encoded arguments for the command")
 
     args = parser.parse_args()
 
-    return args.func(args)
+    if args.json_args:
+        # JSON mode - arguments passed as JSON
+        try:
+            config = json.loads(args.json_args)
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON args: {e}", file=sys.stderr)
+            return 1
+
+        command = config.get("command")
+
+        if command == "search":
+            return cmd_search(config)
+        elif command == "fetch-deck":
+            return cmd_fetch_deck(config)
+        elif command == "fetch-all":
+            return cmd_fetch_all(config)
+        elif command == "extract":
+            return cmd_extract(config)
+        else:
+            print(f"Unknown command: {command}", file=sys.stderr)
+            return 1
+    else:
+        # Legacy mode - show help
+        parser.print_help()
+        return 1
 
 
 if __name__ == "__main__":
