@@ -115,10 +115,8 @@ locals {
   search_results       = jsondecode(data.external.moxfield_search.result.json)
   deck_ids_from_search = lookup(local.search_results, "deck_ids", [])
   all_deck_ids         = distinct(concat(var.deck_ids_to_fetch, local.deck_ids_from_search))
-  limited_deck_ids     = var.max_decks_to_download != null ?
-    slice(local.all_deck_ids, 0, min(var.max_decks_to_download, length(local.all_deck_ids))) :
-    local.all_deck_ids
-  deck_id_map = { for idx, deck_id in local.limited_deck_ids : deck_id => idx }
+  limited_deck_ids     = var.max_decks_to_download != null ? slice(local.all_deck_ids, 0, min(var.max_decks_to_download, length(local.all_deck_ids))) : local.all_deck_ids
+  deck_id_map          = { for idx, deck_id in local.limited_deck_ids : deck_id => idx }
 }
 
 # Fetch individual decks
