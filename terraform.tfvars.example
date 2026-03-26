@@ -1,0 +1,130 @@
+# =============================================================================
+# MOXFIELD TERRAFORM - EXAMPLE CONFIGURATION
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your needs
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 1: Search for Commander decks in bracket 3
+# -----------------------------------------------------------------------------
+
+format              = "commander"
+min_bracket         = 3
+max_bracket         = 3
+sort_type           = "updated"
+sort_direction      = "descending"
+page_size           = 64
+search_mode         = "specific"
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 2: Find Historic Brawl decks with Affinity theme
+# -----------------------------------------------------------------------------
+
+# format              = "historicBrawl"
+# hub_name            = "Affinity"
+# sort_type           = "likes"
+# sort_direction      = "descending"
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 3: Search for decks by specific author
+# -----------------------------------------------------------------------------
+
+# author_user_names   = "shalkith"
+# format              = "commander"
+# sort_type           = "updated"
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 4: Find decks containing specific card
+# -----------------------------------------------------------------------------
+
+# card_id             = "VBxPK"  # Moxfield card ID
+# format              = "commander"
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 5: Find decks with specific commander
+# -----------------------------------------------------------------------------
+
+# commander_card_id   = "AJXg0"  # Moxfield commander card ID
+# format              = "commander"
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 6: Popular mode - get most liked decks
+# -----------------------------------------------------------------------------
+
+# search_mode         = "popular"
+# format              = "commander"
+# page_size           = 64
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 7: Recent mode - get recently updated decks
+# -----------------------------------------------------------------------------
+
+# search_mode         = "recent"
+# format              = "pioneer"
+# page_size           = 64
+
+# -----------------------------------------------------------------------------
+# EXAMPLE 8: Custom mode - define your own parameters
+# -----------------------------------------------------------------------------
+
+# search_mode         = "custom"
+# custom_search_parameters = {
+#   "fmt"           = "commander"
+#   "sortType"      = "likes"
+#   "sortDirection" = "descending"
+#   "minBracket"    = "4"
+#   "isFeatured"    = "true"
+# }
+
+# -----------------------------------------------------------------------------
+# Download & Extraction Settings
+# -----------------------------------------------------------------------------
+
+download_output_path  = "./downloads"
+extract_format        = "both"          # json, csv, or both
+include_card_details  = true
+save_raw_responses    = true
+max_decks_to_download = 100             # null for unlimited
+
+# -----------------------------------------------------------------------------
+# API Settings
+# -----------------------------------------------------------------------------
+
+# request_delay_ms    = 500               # Delay between requests (ms)
+# max_retries       = 3                   # Max retry attempts
+
+# -----------------------------------------------------------------------------
+# Advanced: Fetch specific deck IDs directly
+# -----------------------------------------------------------------------------
+
+# deck_ids_to_fetch = [
+#   "deck-id-1",
+#   "deck-id-2",
+#   "deck-id-3"
+# ]
+
+# -----------------------------------------------------------------------------
+# HTTP Client Configuration
+# -----------------------------------------------------------------------------
+
+# Custom User-Agent string (optional)
+# user_agent = "MyCustomBot/1.0 (contact@example.com)"
+
+# Additional HTTP headers (optional)
+# http_headers = {
+#   "X-Custom-Header" = "value"
+#   "Authorization"   = "Bearer token"
+# }
+
+# -----------------------------------------------------------------------------
+# Optional: API Authentication (if needed in future)
+# -----------------------------------------------------------------------------
+
+# moxfield_api_key  = "your-api-key-here"
+
+# -----------------------------------------------------------------------------
+# Optional: Webhook notifications
+# -----------------------------------------------------------------------------
+
+# enable_notifications = false
+# webhook_url          = "https://hooks.slack.com/services/..."

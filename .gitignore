@@ -1,0 +1,49 @@
+# =============================================================================
+# MOXFIELD TERRAFORM - GITIGNORE
+# =============================================================================
+
+# Terraform
+.terraform/
+terraform.tfstate
+terraform.tfstate.*
+.terraform.lock.hcl
+*.tfplan
+.terraformrc
+terraform.rc
+
+# Sensitive
+terraform.tfvars
+*.auto.tfvars
+!terraform.tfvars.example
+
+# Downloads (large data files)
+downloads/
+*.json
+*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+eggs/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
